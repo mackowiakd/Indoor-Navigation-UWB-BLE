@@ -341,7 +341,7 @@ class NavigationRoutingEngine(
                 announceDistanceProgress(detectedDevice,distanceOrRssi, myPosition.first, myPosition.second)
                 // TRYB MAKRO: Osiągamy cel, jeśli zlapaliśmy sygnał z JAKIEGOKOLWIEK urządzenia, które leży w docelowym Location_ID
                 speechService.announceImportant("Jesteś w strefie: ${currentTarget!!.name}. Wybierz teraz dokładny cel z listy.")
-                currentTarget = null
+
 
 
             } else {

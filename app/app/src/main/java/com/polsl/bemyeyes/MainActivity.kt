@@ -167,9 +167,6 @@ class MainActivity : ComponentActivity() {
                             routingEngine.clearCurrentTarget() // Zerujemy cel w silniku
                             currentTargetNameState.value = "Brak celu (Wybierz coś z listy)" // Czyścimy UI
 
-                            // Czyścimy filtr na ESP32 (wysyłamy pustą listę, by przestał filtrować cel)
-                            bleManager.sendFilterToEsp(emptyList())
-
                             speechService.announceImportant("Nawigacja anulowana.")
                             debugLogs.add(0, "🛑 Manualnie zakończono nawigację.")
                         },
