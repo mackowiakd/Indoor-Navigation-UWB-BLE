@@ -32,6 +32,8 @@ class NavigationRoutingEngine(
     // ID urządzeń, które już minęliśmy w tej sesji (żeby nie powtarzać komunikatu co 3 sekundy)
     private val announcedPoisInStep = mutableSetOf<String>()
     private var currentTarget: NavigationTarget? = null
+    private var lastPosition: Pair<Double, Double>? = null   // pole klasy, nie zmienna lokalna
+
     private var lastArrivalAnnouncementTimeMs = 0L   // Kiedy ostatnio powiedziano "Cel osiągnięty / Jesteś przed..."
     private var lastProximityAnnouncementTimeMs = 0L // Kiedy ostatnio powiedziano "Zbliżasz się..."
 
@@ -286,8 +288,7 @@ class NavigationRoutingEngine(
     // =========================================================================
     fun processNewTelemetryData(macAddress : String,distanceOrRssi: Double, seq: Int? = null) {
 
-
-        var myPosition :  Pair<Double, Double>? = null
+        var myPosition: Pair<Double, Double>? = null
         // 1. Zidentyfikuj, co usłyszało ESP32
         val detectedDevice = buildingTopologyDB.getDeviceByMac(macAddress) ?: return
         if (seq != null) {
@@ -322,6 +323,7 @@ class NavigationRoutingEngine(
                myPosition = strategy.calculatePosition(points) // send to map ploting
                 if (myPosition != null) {
 
+                    lastPosition = myPosition
                     updateHeading(myPosition.first, myPosition.second)
                     evaluatePassingObjects2D(CurrentX, CurrentY) //jako arg przesylac liste urzadzen -> micro/macro/micro&macro/
                     onPositionUpdated?.invoke(myPosition.first, myPosition.second)
@@ -338,10 +340,11 @@ class NavigationRoutingEngine(
             }
         }
         // 2. LOGIKA DOTARCIA DO CELU (Czy jestem blisko tego, co zaklikałem w UI?)
-        if (currentTarget != null && myPosition !=null) {
+        val pos = lastPosition // wysylamy z last Known position a nie ta dopiero wyliczona myPosition bo jesli device!=UWB_ANCHOR to jej nigdy nie ma
+        if (currentTarget != null && pos !=null) {
 
             if (currentTarget!!.isMacroTarget) {
-                announceDistanceProgress(detectedDevice,distanceOrRssi, myPosition.first, myPosition.second)
+                announceDistanceProgress(detectedDevice,distanceOrRssi, pos.first, pos.second)
                 // TRYB MAKRO: Osiągamy cel, jeśli zlapaliśmy sygnał z JAKIEGOKOLWIEK urządzenia, które leży w docelowym Location_ID
                 speechService.announceImportant("Jesteś w strefie: ${currentTarget!!.name}. Wybierz teraz dokładny cel z listy.")
 
@@ -350,7 +353,7 @@ class NavigationRoutingEngine(
             } else {
                 // TRYB MIKRO: Mierzymy odległość tylko do JEDNEGO konkretnego adresu MAC
                 if (macAddress == currentTarget!!.associatedMac) {
-                    announceDistanceProgress(detectedDevice,distanceOrRssi, myPosition.first, myPosition.second )
+                    announceDistanceProgress(detectedDevice,distanceOrRssi, pos.first, pos.second )
                 }
             }
         }
