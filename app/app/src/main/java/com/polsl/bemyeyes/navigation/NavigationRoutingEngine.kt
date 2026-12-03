@@ -52,10 +52,13 @@ class NavigationRoutingEngine(
     private var lastTargetSignalTime: Long = 0L
     // Pamięta ostatnio zmierzony dystans do każdej kotwicy
     private val latestAnchorDistances = mutableMapOf<IoTDevice,Double >()
-    //todo impelemnt analogical to appData (remobing dead anchors)
-    fun retainAnchors(alive: Set<String>) { latestAnchorDistances.keys.removeAll { it.macAddress !in alive } }
-    // BleConnectionManager: na końcu extractProximityData, z macami rekordów U_ z tej paczki
-    // 🕒 NOWOŚĆ: Czasowy cooldown (macAddress -> timestamp)
+    /*todo isAlive mechanism for ALL devices! analogical to appData (removing dead anchors)! (unavailable anchor would still be annnounced...
+    private data class Measurement(val dist: Double, val timeMs: Long)
+
+    private val ANCHOR_STALE_MS = 2000
+    Zamiast retainAnchors (które wymaga, żeby każda paczka z ESP zawierała komplet kotwic) lepiej dodać do pomiaru znacznik czasu i odrzucać stare pomiary przy liczeniu pozycji:
+    */
+
     private val lastAnnouncedTimeMap = mutableMapOf<String, Long>()
     private val COOLDOWN_TIME_MS = 10000L // 10 sekund blokady
     private val lastSeq = HashMap<String, Int>() //analiza nr pakietow sek uwb (new?)
