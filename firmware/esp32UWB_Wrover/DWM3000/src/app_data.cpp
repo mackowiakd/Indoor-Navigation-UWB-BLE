@@ -108,14 +108,14 @@ bool AppDataManager::parseBlePayload(String payload) {
         String mac = bleStr.substring(0, commaIndex);
         mac.trim();
         if (mac.length() > 0) {
-            target_ble_devices.push_back({mac.c_str(), -1.0f, millis()}); // -1.0 oznacza "jeszcze nie zmierzono"
+            target_ble_devices.push_back({mac.c_str(), -1.0f, millis(), 0.0f}); // -1.0 oznacza "jeszcze nie zmierzono"
         }
         bleStr = bleStr.substring(commaIndex + 1);
     }
     // Dodanie ostatniego MACa w łańcuchu
     bleStr.trim();
     if (bleStr.length() > 0) {
-        target_ble_devices.push_back({bleStr.c_str(), -1.0f, millis()});
+        target_ble_devices.push_back({bleStr.c_str(), -1.0f, millis(), 0.0f});
     }
 
     printCurrentState();
@@ -131,23 +131,27 @@ bool AppDataManager::isTargetBleDevice(const std::string& mac) {
     }
     return false;
 }
-
 /*used by onWrite callback */
-void AppDataManager::updateBleDistance(const std::string& mac, float newDist, float emaAlpha) {
+void AppDataManager::updateBleRssi(const std::string& mac, int rssi) {
     std::lock_guard<std::mutex> lock(dataMutex);
-    for (auto& device : target_ble_devices) {
-        if (device.mac == mac) {
-            device.last_seen_ms = millis(); // ok ale my chyba nigdy nie sprawdzamy ile faktycznie czasu minelo (is alive?)
-            if (device.distance < 0) {
-                device.distance = newDist; // Pierwszy strzał pomiaru
-            } else {
-                device.distance = (emaAlpha * newDist) + ((1.0f - emaAlpha) * device.distance); // Filtr EMA
-            }
-            return;
+    unsigned long now = millis();
+    for (auto& d : target_ble_devices) {
+        if (d.mac != mac) continue;
+
+        if (d.distance < 0) {
+            d.rssi_f = rssi;                              // pierwsza próbka lub po timeoucie
+        } else {
+            float dt = (now - d.last_seen_ms) / 1000.0f;
+            float a  = 1.0f - expf(-dt / BLE_TAU_S);      // waga zależna od czasu
+            d.rssi_f += a * ((float)rssi - d.rssi_f);
         }
-       
+        d.last_seen_ms = now;
+        d.distance = calculateDistance(d.rssi_f);
+        return;
     }
 }
+
+
 /*used by uwb loop()*/
 void AppDataManager::updateUwbDistance(uint8_t anchorId, float newDist, uint8_t poll_sn) {
     std::lock_guard<std::mutex> lock(dataMutex);
@@ -166,7 +170,8 @@ String AppDataManager::getAggregatedData() {
     String payload = "";
     std::lock_guard<std::mutex> lock(dataMutex);
     uint32_t current_time = millis(); // Pobieramy czas w tym ułamku sekundy
-    const uint32_t TIMEOUT_MS = 2500; // 2.5 sekundy bez sygnału to śmierć taga
+    const uint32_t TIMEOUT_MS = 2500; //
+    const uint32_t BLE_TIMEOUT_MS = 6000;// timeout ≈ 3 × interwał reklamowania najwolniejszego taga
 
     // 1. Sklejamy odległości Kotwic UWB (np. U_0x001=2.45;U_0x002=5.10;)
     for (const auto& anchor : active_uwb_anchors) {

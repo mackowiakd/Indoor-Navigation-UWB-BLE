@@ -3,6 +3,7 @@
 #include <vector>
 #include <string>
 #include <mutex>
+#include "kinematicFilter.h"
 
 #define MAX_UWB_ANCHORS 10
 
@@ -14,6 +15,7 @@ struct BleDeviceData {
     std::string mac;
     float distance;
     unsigned long last_seen_ms; // Timestamp ostatniego widzenia, do usuwania duchow wylaczonych tagow
+    float rssi_f ;        // NOWE: wygładzone RSSI
    
 };
 struct UwbDeviceData {
@@ -36,8 +38,7 @@ private:
     void setCalibrationResponse(String res);
     String getCalibrationResponse();
     AppDataManager();
-    
-
+  
     int getActiveUwbAnchorCount() {
         return active_uwb_anchors.size();
     }   
@@ -64,7 +65,7 @@ private:
     
     // 3. FUNKCJE dla espa
     bool isTargetBleDevice(const std::string& mac);
-    void updateBleDistance(const std::string& mac, float newDist, float emaAlpha);
+    void updateBleRssi(const std::string& mac, int rssi);
     void updateUwbDistance(uint8_t anchorId, float newDist, uint8_t poll_sn=0);
 
     // 4. GENERATOR PACZKI DO WYSYŁKI NA TELEFON

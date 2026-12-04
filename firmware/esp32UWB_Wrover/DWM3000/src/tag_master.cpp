@@ -1,7 +1,6 @@
 
 #include "config.h"
 #include <Arduino.h>
-#include "kinematicFilter.h"
 #include "app_data.h"
 // =========================================================================
 // KONFIGURACJA BLE (NimBLE)
@@ -44,7 +43,6 @@ class MyServerCallbacks: public NimBLEServerCallbacks {
     void onDisconnect(NimBLEServer* pServer) { deviceConnected = false; Serial.println(">>> TELEFON ROZŁĄCZONY! <<<"); };
  };
  
-
 //odbior komend z apki mobilnej (lista urządzeń, tryb pracy, itp) 
 class MyWriteCallbacks: public NimBLECharacteristicCallbacks {
     void onWrite(NimBLECharacteristic* pCharacteristic) {
@@ -74,11 +72,8 @@ class MyAdvertisedDeviceCallbacks: public NimBLEAdvertisedDeviceCallbacks {
         // =================================================================
         if (appData.isTargetBleDevice(deviceMac)) {
             // hasBleTargets() to funkcja ktr zwraca true jeśli vector nie jest pusty
-            
-            if (appData.isTargetBleDevice(deviceMac)) {
               
-                appData.updateBleDistance(deviceMac, calculateDistance(currentRssi), EMA_ALPHA);
-            }
+            appData.updateBleRssi(deviceMac, currentRssi);
             return; // wywolywane wttw mamy znane urzadzenie wiec nie musimy go sprawdzac
         }
 
@@ -135,7 +130,7 @@ class MyAdvertisedDeviceCallbacks: public NimBLEAdvertisedDeviceCallbacks {
 // =========================================================================
 void TaskNotify(void *pvParameters) {
     for (;;) {
-        if (deviceConnected) {
+          if (deviceConnected) {
             if (newFilterReceived) {
                 String confirmMsg = "DELIVERED_SUCCEED:1.1";
                 pCharacteristic->setValue((uint8_t*)confirmMsg.c_str(), confirmMsg.length());
@@ -177,10 +172,12 @@ void TaskNotify(void *pvParameters) {
         }
         vTaskDelay(100 / portTICK_PERIOD_MS); 
     }
+    
 }
 
 void TaskScan(void *pvParameters) {
     for (;;) {
+      
         if (deviceConnected) {
             pBLEScan->start(scanTime, false);
             pBLEScan->clearResults();
@@ -514,6 +511,7 @@ void TaskUWB(void *pvParameters) {
                 vTaskDelay(200 / portTICK_PERIOD_MS); // Odpoczynek procesora
                 break;
         }
+        
     }
 }
 
@@ -579,7 +577,6 @@ void setup() {
     
     // ---  Tworzymy task UWB i przypisujemy sztywno do rdzenia 1 (APP_CPU) ---
     xTaskCreatePinnedToCore(TaskUWB, "UWB_Task", 8192, NULL, 2, &TaskUwbHandle, 1);
-
 
     Serial.println("Gotowe! Czekam na telefon i Kotwice UWB...");
 }
