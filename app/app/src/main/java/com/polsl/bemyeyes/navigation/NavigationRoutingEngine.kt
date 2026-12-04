@@ -54,11 +54,23 @@ class NavigationRoutingEngine(
     private var lastTargetSignalTime: Long = 0L
     // Pamięta ostatnio zmierzony dystans do każdej kotwicy
     private val latestAnchorDistances = mutableMapOf<IoTDevice,Double >()
-    /*todo isAlive mechanism for ALL devices! analogical to appData (removing dead anchors)! (unavailable anchor would still be annnounced...
-    private data class Measurement(val dist: Double, val timeMs: Long)
 
-    private val ANCHOR_STALE_MS = 2000
-    Zamiast retainAnchors (które wymaga, żeby każda paczka z ESP zawierała komplet kotwic) lepiej dodać do pomiaru znacznik czasu i odrzucać stare pomiary przy liczeniu pozycji:
+    /*
+    *todo: isAlive mechanism for ALL devices!
+    * analogical to appData (removing dead anchors)! (unavailable anchor would still be annnounced...
+    *  private val lastSeenMs = mutableMapOf<String, Long>()
+    private val PRESENCE_TIMEOUT_MS = 10_000L
+
+    fun isAlive(mac: String) =
+        System.currentTimeMillis() - (lastSeenMs[mac] ?: 0L) < PRESENCE_TIMEOUT_MS
+    * W processNewTelemetryData, zaraz po getDeviceByMac:
+    *
+    * lastSeenMs[detectedDevice.macAddress] = System.currentTimeMillis()
+    *
+    *W pętli evaluatePassingObjects2D:
+
+    *val device = buildingTopologyDB.getDeviceByMac(target.associatedMac ?: "") ?: continue
+    *if (device.deviceType == "BLE_BEACON" && !isAlive(device.macAddress)) continue
     */
 
     private val lastAnnouncedTimeMap = mutableMapOf<String, Long>()
@@ -171,6 +183,11 @@ class NavigationRoutingEngine(
             onTargetReached?.invoke() // żeby UI zdjęło nazwę celu
         }
     }
+    private fun announcePoi(mac: String, text: String, now: Long) {
+        speechService.announceBackground(text)
+        announcedPoisInStep.add(mac)
+        lastAnnouncedTimeMap[mac] = now
+    }
     // =============================================================
     // Analiza iloczynu wektorowego pod kątem lewej/prawej strony
     //==========================================================
@@ -197,6 +214,7 @@ class NavigationRoutingEngine(
             val poiDy = poiY - currentY
             val relPos=calculateRelativePosition(moveDx, moveDy, poiDx, poiDy)
 
+
             if (relPos.lateralDistance <= 4.0 && relPos.forwardDistance in -0.5..1.5) {
                 // Sprawdzamy czy już o nim nie mówiliśmy przed chwilą
                 if (announcedPoisInStep.contains(target.associatedMac)) continue
@@ -204,21 +222,17 @@ class NavigationRoutingEngine(
                 // Strefa martwa: jeśli crossProduct jest bliski zero, obiekt leży dokładnie przed/za nami
                 if (relPos.isDeadZone){
                     if(relPos.forwardDistance>0){
-                        speechService.announceBackground(" ${target.name} na przeciwko Ciebie")
-                        //  ZABEZPIECZENIE PRZED SPAMOWANIEM TTS
-                        announcedPoisInStep.add(target.associatedMac ?: "")
+                        announcePoi(target.associatedMac ?: "", "${target.name} na przeciwko Ciebie", currentTime)
                     }
                     if(relPos.forwardDistance<0){
-                        speechService.announceBackground(" ${target.name} za Tobą")
-                        //  ZABEZPIECZENIE PRZED SPAMOWANIEM TTS
-                        announcedPoisInStep.add(target.associatedMac ?: "")
+
+                        announcePoi(target.associatedMac ?: "" , "${target.name} za Tobą", currentTime)
                     }
                      // Przerywamy dalszą analizę (lewo/prawo) dla tego obiektu, bo już o nim powiedzieliśmy
                     continue
                 }
+                announcePoi(target.associatedMac ?: "" ,"Mijasz ${target.name} po Twojej ${relPos.side} stronie.", currentTime)
 
-                speechService.announceBackground("Mijasz ${target.name} po Twojej ${relPos.side} stronie.")
-                announcedPoisInStep.add(target.associatedMac ?: "")
             } else {
                 // Gdy użytkownik oddali się od obiektu, usuwamy go z listy ogłoszonych,
                 // żeby system mógł go ogłosić, gdy użytkownik będzie wracał korytarzem
@@ -288,7 +302,7 @@ class NavigationRoutingEngine(
     // =========================================================================
     fun processNewTelemetryData(macAddress : String,distanceOrRssi: Double, seq: Int? = null) {
 
-        var myPosition: Pair<Double, Double>? = null
+        var myPosition: Pair<Double, Double>? = null //local var (just to calc pos not to store it!)
         // 1. Zidentyfikuj, co usłyszało ESP32
         val detectedDevice = buildingTopologyDB.getDeviceByMac(macAddress) ?: return
         if (seq != null) {
@@ -343,11 +357,8 @@ class NavigationRoutingEngine(
         val pos = lastPosition // wysylamy z last Known position a nie ta dopiero wyliczona myPosition bo jesli device!=UWB_ANCHOR to jej nigdy nie ma
         if (currentTarget != null && pos !=null) {
 
-            if (currentTarget!!.isMacroTarget) {
-                announceDistanceProgress(detectedDevice,distanceOrRssi, pos.first, pos.second)
-                // TRYB MAKRO: Osiągamy cel, jeśli zlapaliśmy sygnał z JAKIEGOKOLWIEK urządzenia, które leży w docelowym Location_ID
-                speechService.announceImportant("Jesteś w strefie: ${currentTarget!!.name}. Wybierz teraz dokładny cel z listy.")
-
+            if (currentTarget!!.isMacroTarget ) {
+              checkMacroArrival()
 
 
             } else {
@@ -371,11 +382,6 @@ class NavigationRoutingEngine(
 
         lastTargetSignalTime = currentTime // tzn ze dostalismy syganl z targetu
 
-
-        // Filtrowanie szumu: jeśli użytkownik stoi w miejscu, nie wyliczamy kierunku
-        if (vLength < HEADING_MIN_STEP_M) return
-
-
         //val device = buildingTopologyDB.getDeviceByMac(IoTDevice.associatedMac ?: "")
         // wyciągamy współrzędne 2D z obiektu device!
         val poiX = device.globalX?:(0.0)
@@ -385,8 +391,37 @@ class NavigationRoutingEngine(
         val poiDy = poiY - currentY
         val relPos=calculateRelativePosition(moveDx, moveDy, poiDx, poiDy)
 
+         if (device.deviceType == "BLE_BEACON") { //dodac logie z passing2D (orientacja przestrzenna)
+            // =======================================================
+            // ŚCIEŻKA BLE: Logika rozmyta (Brak odliczania metrów!)
+            // =======================================================
 
-        if (device.deviceType == "UWB_ANCHOR") {
+            // Bariera 1: Cel osiągnięty (Bardzo mocny sygnał BLE)
+            if (distance <= 1.5 ) {
+                if (currentTime - lastArrivalAnnouncementTimeMs > TARGET_ZONE_COOLDOWN_MS) {
+                    lastArrivalAnnouncementTimeMs = currentTime
+                    speechService.announceImportant("Cel odnaleziony. Jesteś przy: ${dest.name}")
+
+                    return
+                }
+            }
+
+            // Bariera 2: Strefa pobliża (Zaczynamy łapać sygnał BLE)
+            // Wymaga dodania małej flagi 'nearAnnounced' (lub użycia reachAnnounced10 w nowym celu)
+            if (distance > 1.5 && distance <= 4.0 ) {
+                if (currentTime - lastProximityAnnouncementTimeMs > TARGET_ZONE_COOLDOWN_MS) {
+                    lastProximityAnnouncementTimeMs = currentTime
+                    speechService.announceBackground("Zbliżasz się do: ${dest.name}")
+                }
+            }
+        }
+
+        // Filtrowanie szumu: jeśli użytkownik stoi w miejscu, nie wyliczamy kierunku
+        if (vLength < HEADING_MIN_STEP_M) return
+
+
+
+        else if (device.deviceType == "UWB_ANCHOR") {
             // =======================================================
             // ŚCIEŻKA UWB: Dokładne odliczanie metrow
             if (distance <= 1.5) {
@@ -405,6 +440,7 @@ class NavigationRoutingEngine(
                         }
                         else{
                             speechService.announceImportant("Dotarłeś do celu.  ${dest.name} jest po ${relPos.side} stronie.")
+
                         }
                     }
                     //currentTarget = null //  logika powtarzania wtdty mija sie z zalozeniem
@@ -452,30 +488,8 @@ class NavigationRoutingEngine(
                 }
             }
         }
-        else if (device.deviceType == "BLE_BEACON") { //dodac logie z passing2D (orientacja przestrzenna)
-            // =======================================================
-            // ŚCIEŻKA BLE: Logika rozmyta (Brak odliczania metrów!)
-            // =======================================================
 
-            // Bariera 1: Cel osiągnięty (Bardzo mocny sygnał BLE)
-            if (distance <= 1.5 ) {
-                if (currentTime - lastArrivalAnnouncementTimeMs > TARGET_ZONE_COOLDOWN_MS) {
-                    lastArrivalAnnouncementTimeMs = currentTime
-                speechService.announceImportant("Cel odnaleziony. Jesteś przy: ${dest.name}")
 
-                return
-                }
-            }
-
-            // Bariera 2: Strefa pobliża (Zaczynamy łapać sygnał BLE)
-            // Wymaga dodania małej flagi 'nearAnnounced' (lub użycia reachAnnounced10 w nowym celu)
-            if (distance > 1.5 && distance <= 4.0 ) {
-                if (currentTime - lastProximityAnnouncementTimeMs > TARGET_ZONE_COOLDOWN_MS) {
-                    lastProximityAnnouncementTimeMs = currentTime
-                    speechService.announceImportant("Zbliżasz się do: ${dest.name}")
-                }
-            }
-        }
         // Aktualizacja historii
         previousX = currentX
         previousY = currentY
