@@ -54,32 +54,17 @@ class NavigationRoutingEngine(
     private var lastTargetSignalTime: Long = 0L
     // Pamięta ostatnio zmierzony dystans do każdej kotwicy
     private val latestAnchorDistances = mutableMapOf<IoTDevice,Double >()
-
-    /*
-    *todo: isAlive mechanism for ALL devices!
-    * analogical to appData (removing dead anchors)! (unavailable anchor would still be annnounced...
-    *  private val lastSeenMs = mutableMapOf<String, Long>()
-    private val PRESENCE_TIMEOUT_MS = 10_000L
-
-    fun isAlive(mac: String) =
-        System.currentTimeMillis() - (lastSeenMs[mac] ?: 0L) < PRESENCE_TIMEOUT_MS
-    * W processNewTelemetryData, zaraz po getDeviceByMac:
-    *
-    * lastSeenMs[detectedDevice.macAddress] = System.currentTimeMillis()
-    *
-    *W pętli evaluatePassingObjects2D:
-
-    *val device = buildingTopologyDB.getDeviceByMac(target.associatedMac ?: "") ?: continue
-    *if (device.deviceType == "BLE_BEACON" && !isAlive(device.macAddress)) continue
-    */
-
     private val lastAnnouncedTimeMap = mutableMapOf<String, Long>()
     private val COOLDOWN_TIME_MS = 10000L // 10 sekund blokady
     private val lastSeq = HashMap<String, Int>() //analiza nr pakietow sek uwb (new?)
     var useLeastSquares: Boolean = true
     var onTargetReached: (() -> Unit)? = null
 
+    private val lastSeenMs = mutableMapOf<String, Long>()
+    private val PRESENCE_TIMEOUT_MS = 10_000L
 
+    private fun isAlive(mac: String): Boolean =
+        System.currentTimeMillis() - (lastSeenMs[mac] ?: 0L) < PRESENCE_TIMEOUT_MS
 
     // =========================================================================
     // AKCJE UŻYTKOWNIKA (Wywoływane z MainActivity po kliknięciu przycisku)
@@ -204,6 +189,7 @@ class NavigationRoutingEngine(
         for (target in activePOIs) {
 
             val device = buildingTopologyDB.getDeviceByMac(target.associatedMac ?: "") ?: continue
+            if (!isAlive(device.macAddress)) continue
             val lastTime = lastAnnouncedTimeMap[target.associatedMac] ?: 0L
             if (currentTime - lastTime < COOLDOWN_TIME_MS) continue
             // wyciągamy współrzędne 2D z obiektu device!
@@ -309,7 +295,7 @@ class NavigationRoutingEngine(
             if (lastSeq[detectedDevice.macAddress] == seq)
                 return;
         lastSeq[detectedDevice.macAddress] = seq }
-
+        lastSeenMs[detectedDevice.macAddress] = System.currentTimeMillis() //for is alive check
         //pozycjonowanie
         if (detectedDevice.deviceType == "UWB_ANCHOR") {
             // Aktualizujemy ostatnią znaną odległość od tej kotwicy
