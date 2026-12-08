@@ -170,13 +170,13 @@ String AppDataManager::getAggregatedData() {
     String payload = "";
     std::lock_guard<std::mutex> lock(dataMutex);
     uint32_t current_time = millis(); // Pobieramy czas w tym ułamku sekundy
-    const uint32_t TIMEOUT_MS = 2500; //
+    const uint32_t UWB_TIMEOUT_MS = 2500; //
     const uint32_t BLE_TIMEOUT_MS = 6000;// timeout ≈ 3 × interwał reklamowania najwolniejszego taga
 
     // 1. Sklejamy odległości Kotwic UWB (np. U_0x001=2.45;U_0x002=5.10;)
     for (const auto& anchor : active_uwb_anchors) {
        
-        if (anchor.distance > 0 && (current_time - anchor.last_seen_ms <= TIMEOUT_MS )) {
+        if (anchor.distance > 0 && (current_time - anchor.last_seen_ms <= UWB_TIMEOUT_MS )) {
             char hexBuf[10];
             // snprintf JEST BEZPIECZNE - sizeof(hexBuf) fizycznie blokuje wyciek pamięci!
             snprintf(hexBuf, sizeof(hexBuf), "0x%04X", anchor.id);
@@ -188,13 +188,13 @@ String AppDataManager::getAggregatedData() {
     }
     
     for (auto& device : target_ble_devices) {
-        if((device.distance > 0) && (current_time - device.last_seen_ms > TIMEOUT_MS)) {
+        if((device.distance > 0) && (current_time - device.last_seen_ms > BLE_TIMEOUT_MS)) {
             device.distance = -1.0f;
         }
         if (device.distance > 0) {
             // Format docelowy: ;BLE_ff:ff:12:b1:64:d1=1.50
             payload += "B_" + String(device.mac.c_str()) + "=" + String(device.distance, 2)+ ";";
-            Serial.printf("%s ", device.mac.c_str()); 
+           Serial.printf("%s ", device.mac.c_str()); 
         }
     }
        

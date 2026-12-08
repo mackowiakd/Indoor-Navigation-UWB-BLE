@@ -6,7 +6,7 @@
 const int TX_POWER = -60;
 const float N_FACTOR = 2.5;
 
-const float BLE_TAU_S = 1.0f;   // stała czasowa wygładzania RSSI
+const float BLE_TAU_S = 0.5f;   // stała czasowa wygładzania RSSI
 
 inline float calculateDistance(float rssi) {
     return pow(10.0, ((float)TX_POWER - rssi) / (10.0 * N_FACTOR));
