@@ -61,20 +61,25 @@ class MyWriteCallbacks: public NimBLECharacteristicCallbacks {
         
     }
 };
+// // =========================================================================
+// #include <map>
 
+// struct BleRateStat { uint32_t count = 0; uint32_t last_ms = 0; uint32_t max_gap = 0; uint32_t min_gap = UINT32_MAX; };
+// static std::map<std::string, BleRateStat> bleStats;   // używane tylko w tasku NimBLE
+// static uint32_t statWindowStart = 0;
+// // =========================================================================
 class MyAdvertisedDeviceCallbacks: public NimBLEAdvertisedDeviceCallbacks {
     void onResult(NimBLEAdvertisedDevice* advertisedDevice) {
         std::string deviceMac = advertisedDevice->getAddress().toString();
         int currentRssi = advertisedDevice->getRSSI();
 
-      // =================================================================
+        // =================================================================
         // ETAP 1: AKTUALIZACJA ZNANYCH CELÓW (Z listą od apki lub zwiadowcą)
         // =================================================================
         if (appData.isTargetBleDevice(deviceMac)) {
-            // hasBleTargets() to funkcja ktr zwraca true jeśli vector nie jest pusty
-              
-            appData.updateBleRssi(deviceMac, currentRssi);
-            return; // wywolywane wttw mamy znane urzadzenie wiec nie musimy go sprawdzac
+           
+            appData.updateBleRssi(deviceMac, currentRssi); 
+            return; 
         }
 
         // ---------------------------------------------------------
@@ -420,12 +425,7 @@ void runCalibrationMode() {
             uint8_t anchor1 = calibList[i];
             uint8_t anchor2 = calibList[j];
 
-            vTaskDelay(pdMS_TO_TICKS(400)); // Symulujemy, że pomiar zajmuje 400ms
-
-            //last (3rd) anchor doesnt exists || mock data to app needed
-            // if(j==n-1){
-            //     float mockDistance = 3.0f + (float)i + ((float)j * 0.5f); 
-            // }
+            vTaskDelay(pdMS_TO_TICKS(400)); // Symulujemy, że pomiar zajmuje 400ms- dalej potrzebne??
 
             float dist = executeCalibrationCommand(anchor1, anchor2);
           

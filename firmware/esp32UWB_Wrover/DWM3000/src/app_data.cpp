@@ -115,7 +115,7 @@ bool AppDataManager::parseBlePayload(String payload) {
     // Dodanie ostatniego MACa w łańcuchu
     bleStr.trim();
     if (bleStr.length() > 0) {
-        target_ble_devices.push_back({bleStr.c_str(), -1.0f, millis(), 0.0f});
+        target_ble_devices.push_back({bleStr.c_str(), -1.0f, millis(), 0.0f, 0});
     }
 
     printCurrentState();
@@ -147,6 +147,7 @@ void AppDataManager::updateBleRssi(const std::string& mac, int rssi) {
         }
         d.last_seen_ms = now;
         d.distance = calculateDistance(d.rssi_f);
+        d.seq_num++; // inkrementacja numeru pakietu dla tego taga
         return;
     }
 }
@@ -183,7 +184,7 @@ String AppDataManager::getAggregatedData() {
             
             payload += "U_" + String(hexBuf) + "=" + String(anchor.distance, 2) + "@" + String(anchor.poll_sn) + ";";
     
-            Serial.printf("0x%04X ", anchor.id);  // %04X oznacza: "Wydrukuj jako HEX (X), użyj 4 znaków (4), brakujące uzupełnij zerami (0)"
+            //Serial.printf("0x%04X ", anchor.id);  // %04X oznacza: "Wydrukuj jako HEX (X), użyj 4 znaków (4), brakujące uzupełnij zerami (0)"
         }
     }
     
@@ -193,8 +194,8 @@ String AppDataManager::getAggregatedData() {
         }
         if (device.distance > 0) {
             // Format docelowy: ;BLE_ff:ff:12:b1:64:d1=1.50
-            payload += "B_" + String(device.mac.c_str()) + "=" + String(device.distance, 2)+ ";";
-           Serial.printf("%s ", device.mac.c_str()); 
+            payload += "B_" + String(device.mac.c_str()) + "=" + String(device.distance, 2)+ "@" + String(device.seq_num) + ";";
+          // Serial.printf("%s ", device.mac.c_str()); 
         }
     }
        

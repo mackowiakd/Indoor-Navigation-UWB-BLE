@@ -16,6 +16,7 @@ struct BleDeviceData {
     float distance;
     unsigned long last_seen_ms; // Timestamp ostatniego widzenia, do usuwania duchow wylaczonych tagow
     float rssi_f ;        // NOWE: wygładzone RSSI
+    uint16_t seq_num; //numer pakietu (avoid duplicates)
    
 };
 struct UwbDeviceData {
