@@ -194,7 +194,7 @@ String AppDataManager::getAggregatedData() {
         }
         if (device.distance > 0) {
             // Format docelowy: ;BLE_ff:ff:12:b1:64:d1=1.50
-            payload += "B_" + String(device.mac.c_str()) + "=" + String(device.distance, 2)+ "@" + String(device.seq_num) + ";";
+            payload += "B_" + String(device.mac.c_str()) + "=" + String(device.rssi_f, 1)+ "@" + String(device.seq_num) + ";";
           // Serial.printf("%s ", device.mac.c_str()); 
         }
     }
