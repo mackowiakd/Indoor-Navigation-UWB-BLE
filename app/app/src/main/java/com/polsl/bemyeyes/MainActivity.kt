@@ -61,6 +61,8 @@ class MainActivity : ComponentActivity() {
         topologyDatabase = BuildingTopologyDatabase()
         speechService = AccessibilitySpeechService(this)
         telemetryLogger = TelemetryLogger(this)
+        speechService.logger = telemetryLogger
+
         // 1. INICJALIZACJA SILNIKA I JEGO CALLBACK (Zamknięty klamrą!)
         routingEngine = NavigationRoutingEngine(topologyDatabase, speechService, telemetryLogger ) { locationId ->
             runOnUiThread {
@@ -121,6 +123,7 @@ class MainActivity : ComponentActivity() {
 
                             if (response.isSuccessful) {
                                 appToEspLogs.add(0, "☁️ Zaktualizowano DB dla: ${anchor.macAddress} (X=${anchor.globalX}, Y=${anchor.globalY})")
+                                fetchDatabase()
                             } else {
                                 appToEspLogs.add(0, "❌ Odrzucono zapis dla ${anchor.macAddress}. Kod: ${response.code()}")
                             }
@@ -221,7 +224,7 @@ class MainActivity : ComponentActivity() {
                                     //i tu robimy drugie zadanie pomiaru (dla 3 > kotwic w naszej lokalizacji => sprawdzamuy czy jest tyle dostepnych
                                     //jesi nie to zwracamy -1 jako not possible,
                                     //w sliniku AuCalib dodajemy funkcje ktora z przetwrza te 3 pomiary z kotwicy i nadaje tagowi
-                                    scope.launch { fetchDatabase() } //odswiezamy DB
+
 
                                 } else {
                                     appToEspLogs.add(0, "❌ Za mało kotwic w strefie do kalibracji (wymagane min. 2)")
@@ -238,6 +241,15 @@ class MainActivity : ComponentActivity() {
                             routingEngine.currentLocationId!!)
                         autoCalibrationEngine.startTagCalibration(tag, zoneAnchors)
 
+                        },
+                        onMarkEvent = { refDist ->
+                            val label = if (refDist != null) {
+                                "ref=${String.format(java.util.Locale.US, "%.2f", refDist)}"
+                            } else {
+                                ""
+                            }
+                            telemetryLogger.logEvent("MARK", label)
+                            appToEspLogs.add(0, "🏷️ [MARK] ${if (label.isNotEmpty()) label else "bez referencji"}")
                         },
                         // 🔥 NOWOŚĆ: Obsługa zmiany algorytmu z panelu admina
                         onAlgorithmChanged = { useLS ->
@@ -384,7 +396,9 @@ fun NavigationScreen(
     onStartContinuousLog: () -> Unit,
     onStopLogging: () -> Unit,
     onAlgorithmChanged: (Boolean) -> Unit,
-    onLogStaticSample: (Double, Double) -> Unit
+    onLogStaticSample: (Double, Double) -> Unit,
+    onMarkEvent: (Double) -> Unit
+
 ) {
 
     val scrollState = rememberScrollState()
@@ -393,9 +407,13 @@ fun NavigationScreen(
     var refXInput by remember { mutableStateOf("") }
     var refYInput by remember { mutableStateOf("") }
     var isContinuousLogging by remember { mutableStateOf(false) }
-
-    // 🔥 NOWOŚĆ: Stan przełącznika algorytmu w UI (domyślnie włączone LS)
-    var isLeastSquaresEnabled by remember { mutableStateOf(true) }
+    var markSeqInput by remember { mutableStateOf("4; 3; 2; 1,5; 1") }
+    var markIndex by remember { mutableStateOf(0) }
+    val markSeq = remember(markSeqInput) {
+        markSeqInput.split(';')
+            .mapNotNull { it.trim().replace(',', '.').toDoubleOrNull() }
+    }
+    var isLeastSquaresEnabled by remember { mutableStateOf(true) }// 🔥 NOWOŚĆ: Stan przełącznika algorytmu w UI (domyślnie włączone LS)
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -541,10 +559,59 @@ fun NavigationScreen(
                     ) {
                         Text("Autokalibruj obecną strefę (Infrastruktura)")
                     }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ){ OutlinedTextField(
+                            value = markSeqInput,
+                            onValueChange = { markSeqInput = it; markIndex = 0 },
+                            label = { Text("Taśmy [m], kolejno; oddziel średnikiem") },
+                            textStyle = TextStyle(color = Color.White),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                cursorColor = Color(0xFF00ACC1),
+                                focusedBorderColor = Color(0xFF00ACC1),
+                                unfocusedBorderColor = Color.LightGray,
+                                focusedLabelColor = Color(0xFF00ACC1),
+                                unfocusedLabelColor = Color.LightGray,
+                                focusedPlaceholderColor = Color.Gray,
+                                unfocusedPlaceholderColor = Color.Gray
+                            )
+
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val next = markSeq.getOrNull(markIndex)
+                        Button(
+                            onClick = {
+                                if (next != null) {
+                                    onMarkEvent(next)
+                                    markIndex++
+                                }
+                            },
+                            enabled = next != null,
+                            modifier = Modifier.weight(1f).height(48.dp),          // duży, łatwy do trafienia w marszu
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8E24AA))
+                        ) {
+                            Text(if (next != null) "MARK  $next m" else "Koniec sekwencji", fontSize = 18.sp)
+                        }
+                        Button(
+                            onClick = { markIndex = 0 },
+                            modifier = Modifier.height(48.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color.DarkGray)
+                        ) { Text("Od nowa") }
+                    }
 
 
                     Divider(color = Color.Gray)
                     Spacer(modifier = Modifier.height(8.dp))
+
 
                     // 2. LOGOWANIE CIĄGŁE (Test w ruchu - bez referencji)
                     Row(verticalAlignment = Alignment.CenterVertically) {

@@ -7,9 +7,10 @@ data class IoTDevice(
     @SerializedName("device_type") val deviceType: String,
     @SerializedName("location_id") val locationId: Int,
     @SerializedName("semantic_role") val semanticRole: String,
-    @SerializedName("tx_power_config") val txPowerConfig: Int?,
+    @SerializedName("tx_power_config") val txPower: Double?,
     @SerializedName("global_x") val globalX: Double?,
     @SerializedName("global_y") val globalY: Double?,
     @SerializedName("global_z") val globalZ: Double? // pietro, np 1.0 to pierwsze a 1.5 to schody na pietro drugie
+
 
 )

@@ -64,6 +64,7 @@ class LeastSquaresStrategy(private val iterations: Int = 5) : PositioningStrateg
 }
 
 //ad for n==3 as Least squares for 3 anchors work way worse
+//todo run benchmark test vs LS(n=3)
 
 class TrilaterationStrategy : PositioningStrategy {
     override fun calculatePosition(points: List<RangedPoint>): Pair<Double, Double>? {

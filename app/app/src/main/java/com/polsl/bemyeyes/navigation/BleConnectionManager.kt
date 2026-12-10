@@ -10,8 +10,6 @@ import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.util.Log
 import com.polsl.bemyeyes.navigation.dataBase.IoTDevice
-import com.polsl.bemyeyes.navigation.dataBase.RetrofitClient
-import com.polsl.bemyeyes.navigation.dataBase.TopologyApiService
 import java.nio.charset.StandardCharsets
 import java.util.UUID
 
@@ -144,6 +142,7 @@ class BleConnectionManager(
                 var id = ""
                 var dist: Double? = null
                 var seq: Int?=null
+                var rssi: Double? = null
 
                 // PARSOWANIE DANYCH ZESP32 (Format: KLUCZ=WARTOŚĆ)
                 if (record.startsWith("U_")) {
@@ -169,9 +168,18 @@ class BleConnectionManager(
 
                 } else if (record.startsWith("B_")) {
                     // record to np. "B_ff:ff:12:b1:64:d1=1.50"
-                    // substringBefore("=") da nam "B_ff:ff...", a substringAfter("B_") wyciągnie czysty MAC
+
                     id = record.substringBefore("=").substringAfter("B_").trim()
-                    dist = record.substringAfter("=").toDoubleOrNull()
+                    val value = record.substringAfter("=")
+                    val raw = value.substringBefore("@").toDoubleOrNull()
+                    seq = value.substringAfter("@", "").toIntOrNull()
+                    // RSSI jest zawsze ujemne, odległość dodatnia -> działa też ze starym firmware
+                    if (raw != null && raw < 0) {
+                        rssi = raw
+                        dist = routingEngine.bleRssiToDistance(id, raw)
+                    } else {
+                        dist = raw
+                    }
                 }
 
                 if (dist != null) {
@@ -180,7 +188,6 @@ class BleConnectionManager(
                         val coordinates = autoCalibrationEngine.processTagMeasurement(id, dist)
 
                     } else {
-                            // TRYB NAWIGACJI: Stary kod, dane lecą do silnika routingu
                         // 1. ZIMNY START: Pytamy silnik, czy ten MAC to nowe piętro?
                         // routingEngine sprawdzi to w bazie i ew. zwróci nam całą listę!
                         val newDevicesToSend = routingEngine.processScannedDevice(id, dist)
@@ -194,7 +201,7 @@ class BleConnectionManager(
 
                         // 3. Wywołujemy główny wątek UI, aby wyświetlić pozycję na ekranie
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                routingEngine.processNewTelemetryData(id, dist, seq)
+                                routingEngine.processNewTelemetryData(id, dist, seq, rssi)
 
                         }
                     }

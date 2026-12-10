@@ -13,7 +13,7 @@ fun calculateRelativePosition(
 ): RelativePosition {
     val vLength = Math.hypot(moveDx, moveDy)
     // 1. ILOCZYN WEKTOROWY (Cross Product)
-    val crossProduct = (moveDx * poiDy) - (moveDy * poiDx)
+    val crossProduct = (moveDx * poiDy) - (moveDy * poiDx) //Normalizacja??
     // 2. ILOCZYN SKALARNY (Dot Product)
     val dotProduct = (moveDx * poiDx) + (moveDy * poiDy)
 

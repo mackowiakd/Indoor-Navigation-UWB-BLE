@@ -5,6 +5,7 @@ import com.polsl.bemyeyes.navigation.dataBase.IoTDevice
 import com.polsl.bemyeyes.navigation.dataBase.NavigationTarget
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*
+import java.util.Locale
 
 /**
  * Silnik analizujący stany przejść grafu budynku oraz dystrybuujący komendy głosowe.
@@ -27,6 +28,9 @@ class NavigationRoutingEngine(
     private var moveDy: Double =0.0
 
     private val HEADING_MIN_STEP_M = 0.4
+    private val PASS_LATERAL_MAX_M = 1.5
+    private val PASS_FORWARD_MIN_M = 0.0
+    private val PASS_FORWARD_MAX_M = 1.5
     private var vLength: Double = 0.0
 
     // ID urządzeń, które już minęliśmy w tej sesji (żeby nie powtarzać komunikatu co 3 sekundy)
@@ -62,6 +66,10 @@ class NavigationRoutingEngine(
 
     private val lastSeenMs = mutableMapOf<String, Long>()
     private val PRESENCE_TIMEOUT_MS = 10_000L
+    private val lastBleLogged = HashMap<String, Double>()
+    private val BLE_N_FACTOR = 2.1          // zależy od pomieszczenia, nie od taga
+    private val BLE_TX_DEFAULT = -60.0      // gdy tag nie ma TX w bazie
+
 
     private fun isAlive(mac: String): Boolean =
         System.currentTimeMillis() - (lastSeenMs[mac] ?: 0L) < PRESENCE_TIMEOUT_MS
@@ -168,10 +176,15 @@ class NavigationRoutingEngine(
             onTargetReached?.invoke() // żeby UI zdjęło nazwę celu
         }
     }
-    private fun announcePoi(mac: String, text: String, now: Long) {
-        speechService.announceBackground(text)
-        announcedPoisInStep.add(mac)
-        lastAnnouncedTimeMap[mac] = now
+    /** RSSI (dBm, po filtrze EMA na ESP) -> odległość w m, z TX danego taga z bazy. */
+    fun bleRssiToDistance(mac: String, rssi: Double): Double {
+        val tx = buildingTopologyDB.getDeviceByMac(mac)?.txPower ?: BLE_TX_DEFAULT
+        return Math.pow(10.0, (tx - rssi) / (10.0 * BLE_N_FACTOR))
+    }
+
+    private fun logPoi(type: String, text: String, rel: RelativePosition, x: Double, y: Double) {
+        telemetryLogger.logEvent(type, text, x, y, moveDx, moveDy,
+            rel.forwardDistance, rel.lateralDistance, rel.isDeadZone)
     }
     // =============================================================
     // Analiza iloczynu wektorowego pod kątem lewej/prawej strony
@@ -188,42 +201,47 @@ class NavigationRoutingEngine(
 
         for (target in activePOIs) {
 
-            val device = buildingTopologyDB.getDeviceByMac(target.associatedMac ?: "") ?: continue
+            val mac = target.associatedMac ?: continue
+            val device = buildingTopologyDB.getDeviceByMac(mac) ?:  continue
             if (!isAlive(device.macAddress)) continue
-            val lastTime = lastAnnouncedTimeMap[target.associatedMac] ?: 0L
-            if (currentTime - lastTime < COOLDOWN_TIME_MS) continue
+
             // wyciągamy współrzędne 2D z obiektu device!
             val poiX = device.globalX ?: continue
             val poiY = device.globalY ?: continue
             // Wektor do obiektu
-            val poiDx = poiX - currentX
-            val poiDy = poiY - currentY
-            val relPos=calculateRelativePosition(moveDx, moveDy, poiDx, poiDy)
+            val relPos = calculateRelativePosition(moveDx, moveDy, poiX - currentX, poiY - currentY)
 
 
-            if (relPos.lateralDistance <= 4.0 && relPos.forwardDistance in -0.5..1.5) {
-                // Sprawdzamy czy już o nim nie mówiliśmy przed chwilą
-                if (announcedPoisInStep.contains(target.associatedMac)) continue
+            if (relPos.lateralDistance <= PASS_LATERAL_MAX_M && relPos.forwardDistance in PASS_FORWARD_MIN_M..PASS_FORWARD_MAX_M) {
 
-                // Strefa martwa: jeśli crossProduct jest bliski zero, obiekt leży dokładnie przed/za nami
-                if (relPos.isDeadZone){
-                    if(relPos.forwardDistance>0){
-                        announcePoi(target.associatedMac ?: "", "${target.name} na przeciwko Ciebie", currentTime)
-                    }
-                    if(relPos.forwardDistance<0){
-
-                        announcePoi(target.associatedMac ?: "" , "${target.name} za Tobą", currentTime)
-                    }
-                     // Przerywamy dalszą analizę (lewo/prawo) dla tego obiektu, bo już o nim powiedzieliśmy
+                val lastTime = lastAnnouncedTimeMap[mac] ?: 0L
+                val reason = when {
+                    currentTime - lastTime < COOLDOWN_TIME_MS -> "SKIP_COOLDOWN"
+                    announcedPoisInStep.contains(mac)         -> "SKIP_ALREADY"
+                    else -> null
+                }
+                if (reason != null) {
+                    logPoi(reason, target.name, relPos, currentX, currentY)
                     continue
                 }
-                announcePoi(target.associatedMac ?: "" ,"Mijasz ${target.name} po Twojej ${relPos.side} stronie.", currentTime)
 
+                val text = when {
+                    relPos.isDeadZone && relPos.forwardDistance > 0 -> "${target.name} na przeciwko Ciebie"
+                    relPos.isDeadZone && relPos.forwardDistance < 0 -> "${target.name} za Tobą"
+                    relPos.isDeadZone -> null
+                    else -> "Mijasz ${target.name} po Twojej ${relPos.side} stronie."
+                } ?: continue
+
+                logPoi("POI_ANNOUNCE", text, relPos, currentX, currentY)
+                speechService.announceBackground(text)
+                announcedPoisInStep.add(mac)
+                lastAnnouncedTimeMap[mac] = currentTime
             } else {
                 // Gdy użytkownik oddali się od obiektu, usuwamy go z listy ogłoszonych,
                 // żeby system mógł go ogłosić, gdy użytkownik będzie wracał korytarzem
                 if (relPos.forwardDistance < -1.5 || relPos.lateralDistance > 5.0) {
                     announcedPoisInStep.remove(target.associatedMac)
+                    logPoi("POI_REARM", target.name, relPos, currentX, currentY)
                 }
             }
         }
@@ -286,16 +304,31 @@ class NavigationRoutingEngine(
     // =========================================================================
     // AKCJE Z BLUETOOTHA (Logika mijania i dotarcia)
     // =========================================================================
-    fun processNewTelemetryData(macAddress : String,distanceOrRssi: Double, seq: Int? = null) {
+    fun processNewTelemetryData(macAddress : String,distanceOrRssi: Double, seq: Int? = null, rssi: Double? = null ) {
 
         var myPosition: Pair<Double, Double>? = null //local var (just to calc pos not to store it!)
         // 1. Zidentyfikuj, co usłyszało ESP32
         val detectedDevice = buildingTopologyDB.getDeviceByMac(macAddress) ?: return
+        //TODO - seq numbers also for ble tags (they are way slower in adverstisng than tag Notify sends them)
         if (seq != null) {
             if (lastSeq[detectedDevice.macAddress] == seq)
                 return;
         lastSeq[detectedDevice.macAddress] = seq }
         lastSeenMs[detectedDevice.macAddress] = System.currentTimeMillis() //for is alive check
+
+        // z seq: bramka wyżej już odrzuciła powtórki, logujemy każdy nowy pakiet
+        // bez seq (stary firmware): logujemy tylko przy zmianie wartości
+        val isNew = seq != null || lastBleLogged[macAddress] != distanceOrRssi
+        if (isNew) {
+            lastBleLogged[macAddress] = distanceOrRssi
+            val seqTxt = seq?.let { "@$it" } ?: ""
+            val rssiTxt = rssi?.let { " rssi=${"%.1f".format(Locale.US, it)}" } ?: ""
+            telemetryLogger.logEvent(
+                "BLE_RX",
+                "$macAddress=${"%.2f".format(Locale.US, distanceOrRssi)}$seqTxt$rssiTxt"
+            )
+        }
+
         //pozycjonowanie
         if (detectedDevice.deviceType == "UWB_ANCHOR") {
             // Aktualizujemy ostatnią znaną odległość od tej kotwicy
@@ -401,13 +434,21 @@ class NavigationRoutingEngine(
                 }
             }
         }
+        // zaraz po gałęzi BLE_BEACON, PRZED bramką vLength:
+        if (device.deviceType == "UWB_ANCHOR" && distance <= 1.0) {
+            if (currentTime - lastArrivalAnnouncementTimeMs > TARGET_ZONE_COOLDOWN_MS) {
+                lastArrivalAnnouncementTimeMs = currentTime
+                speechService.announceImportant("Dotarłeś do celu: ${dest.name}")
+            }
+            return
+        }
 
         // Filtrowanie szumu: jeśli użytkownik stoi w miejscu, nie wyliczamy kierunku
         if (vLength < HEADING_MIN_STEP_M) return
 
 
 
-        else if (device.deviceType == "UWB_ANCHOR") {
+        if (device.deviceType == "UWB_ANCHOR") {
             // =======================================================
             // ŚCIEŻKA UWB: Dokładne odliczanie metrow
             if (distance <= 1.5) {
