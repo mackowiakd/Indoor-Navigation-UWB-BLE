@@ -61,6 +61,7 @@ class MyWriteCallbacks: public NimBLECharacteristicCallbacks {
         
     }
 };
+
 // // =========================================================================
 // #include <map>
 
@@ -235,7 +236,7 @@ std::pair<float, uint8_t> executeTWR(uint8_t target_anchor, uint8_t source_ancho
     if (status_reg & SYS_STATUS_RXFCG_BIT_MASK) {
         uint32_t frame_len;
         dwt_write32bitreg(SYS_STATUS_ID, SYS_STATUS_RXFCG_BIT_MASK);
-        Serial.println("[TAG] Odebrano odpowiedź! Sprawdzam, czy to RESP...");
+        // Serial.println("[TAG] Odebrano odpowiedź! Sprawdzam, czy to RESP...");
     
         //dwt_write32bitreg(SYS_STATUS_ID, SYS_STATUS_RXFCG_BIT_MASK);
         frame_len = dwt_read32bitreg(RX_FINFO_ID) & FRAME_LEN_MAX_EX;
@@ -276,8 +277,8 @@ std::pair<float, uint8_t> executeTWR(uint8_t target_anchor, uint8_t source_ancho
             if(dwt_starttx(DWT_START_TX_DELAYED | DWT_RESPONSE_EXPECTED) == DWT_SUCCESS) { //delayed has actual ret value we must check
                
                 // >>> now we can print as task for uwb are already launched  <<<
-                Serial.println("[TAG] Poprawne RESP -> Wysłano FINAL.");
-                Serial.println("[TAG] Czekam na REPORT od Kotwicy...");
+                // Serial.println("[TAG] Poprawne RESP -> Wysłano FINAL.");
+                // Serial.println("[TAG] Czekam na REPORT od Kotwicy...");
                 
                 // 3. CZEKAMY NA PACZKĘ "REPORT" OD KOTWICY!
                 while (!((status_reg = dwt_read32bitreg(SYS_STATUS_ID)) & (SYS_STATUS_RXFCG_BIT_MASK | SYS_STATUS_ALL_RX_TO | SYS_STATUS_ALL_RX_ERR))) {};
@@ -292,7 +293,7 @@ std::pair<float, uint8_t> executeTWR(uint8_t target_anchor, uint8_t source_ancho
 
                     // Czy to jest REPORT?
                     if (rx_buffer[CMD_IDX] == 'R' && rx_buffer[CMD_IDX+1] == 'E' && rx_buffer[CMD_IDX+2] == 'P' && rx_buffer[DEST_IDX] == TAG_ID) {
-                        Serial.println("[TAG] Odebrano REPORT od Kotwicy! Rozpakowuję...");
+                        //Serial.println("[TAG] Odebrano REPORT od Kotwicy! Rozpakowuję...");
                         memcpy(&received_distance, &rx_buffer[REPORT_MSG_DIST_IDX], sizeof(float));
                     
                     }
@@ -467,19 +468,20 @@ void runNavigationMode() {
         uint8_t poll_sn = result.second;
 
         if (dist > 0.0 && dist < 100.0) {
-            // Wygładzanie odczytów filtrem kinematycznym
-            if (i >= filters.size()) {
-                filters.emplace_back(3.0, 300); 
-            }
-            filters[i].addRawMeasurement(dist); 
-
-            float clean_distance;
-            if (filters[i].isReadyToReport(clean_distance)) {
-                // TUTAJ AKTUALIZACJA ZMIENNEK DLA BLUETOOTHA!
-                appData.updateUwbDistance(target_id, clean_distance, poll_sn);
+           
+            // TUTAJ AKTUALIZACJA ZMIENNEK DLA BLUETOOTHA!
+            appData.updateUwbDistance(target_id, dist, poll_sn);
+            
+        }
+            // ... koniec pętli for po kotwicach
+        static uint32_t lastUwbStat = millis();
+        if (millis() - lastUwbStat >= 10000) {
+            lastUwbStat = millis();
+            for (int i = 0; i < anchorCount && i < filters.size(); i++) {
+                filters[i].printStats(appData.getUwbAnchorId(i));
             }
         }
-        
+
         // MAŁY ODDECH DLA PROCESORA (otherwise may tigger watchdog)
         vTaskDelay(pdMS_TO_TICKS(60)); 
     }
